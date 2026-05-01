@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grand Farm: Egg Empire (Save Enabled)</title>
+    <style>
+        :root {
+            --grass: #567d46;
+            --dirt: #5d4037;
+            --wood: #8d6e63;
+            --accent: #fdd835;
+            --paper: #fff9c4;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Courier New', Courier, monospace;
+            background-color: var(--grass);
+            background-image: radial-gradient(circle, #689f38 1px, transparent 1px);
+            background-size: 20px 20px;
+            display: flex;
+            height: 100vh;
+            color: #2c3e50;
+            overflow: hidden;
+        }
+
+        /* --- Left Side: The Barnyard --- */
+        #main-stage {
+            flex: 1.5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border-right: 8px solid var(--dirt);
+        }
+
+        #sun {
+            position: absolute;
+            top: 40px;
+            left: 40px;
+            font-size: 80px;
+            filter: drop-shadow(0 0 20px gold);
+            animation: pulse 4s infinite ease-in-out;
+        }
+
+        #stats-panel {
+            background: var(--paper);
+            padding: 20px 40px;
+            border: 4px solid var(--dirt);
+            border-radius: 2px;
+            box-shadow: 8px 8px 0 rgba(0,0,0,0.2);
+            text-align: center;
+            z-index: 10;
+            margin-bottom: 30px;
+        }
+
+        .egg-count { font-size: 3.5rem; font-weight: bold; margin: 0; color: #795548; }
+        .stat-sub { font-size: 1rem; color: #5d4037; font-weight: bold; }
+
+        #chicken-container {
+            position: relative;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        #chicken {
+            font-size: 180px;
+            user-select: none;
+            display: block;
+            filter: drop-shadow(0 15px 5px rgba(0,0,0,0.3));
+        }
+
+        #chicken-container:active { transform: scale(0.92); }
+
+        /* --- Right Side: The Clipboard --- */
+        #market {
+            flex: 1;
+            background: var(--wood);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: inset 10px 0 20px rgba(0,0,0,0.3);
+            overflow-y: auto;
+        }
+
+        .market-header {
+            color: white;
+            text-align: center;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-bottom: 3px solid white;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+        }
+
+        .save-controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            justify-content: center;
+        }
+
+        .btn {
+            padding: 5px 10px;
+            font-family: inherit;
+            cursor: pointer;
+            border: 2px solid var(--dirt);
+            background: var(--paper);
+            font-weight: bold;
+        }
+
+        .btn:hover { background: white; }
+        .btn-danger { background: #ffcdd2; }
+        .btn-danger:hover { background: #ef9a9a; }
+
+        .section-label {
+            color: var(--accent);
+            font-size: 0.9rem;
+            margin: 15px 0 5px 0;
+            text-transform: uppercase;
+        }
+
+        .upgrade {
+            background: var(--paper);
+            border: 3px solid var(--dirt);
+            margin-bottom: 12px;
+            padding: 12px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: 0.2s;
+        }
+
+        .upgrade:hover:not(.locked) { transform: translateX(-5px); background: #fff; }
+        .upgrade.locked { opacity: 0.5; filter: grayscale(1); cursor: not-allowed; }
+
+        .up-info h4 { margin: 0; font-size: 1.1rem; }
+        .up-info p { margin: 2px 0; font-size: 0.75rem; color: #777; }
+        .up-cost { font-weight: bold; color: #2e7d32; }
+
+        .pop {
+            position: absolute;
+            pointer-events: none;
+            color: white;
+            font-weight: bold;
+            font-size: 24px;
+            text-shadow: 2px 2px 0 #000;
+            animation: rise 0.8s ease-out forwards;
+            z-index: 100;
+        }
+
+        @keyframes rise { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-120px); opacity: 0; } }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+    </style>
+</head>
+<body>
+
+    <div id="main-stage">
+        <div id="sun">☀️</div>
+        <div id="stats-panel">
+            <p class="stat-sub">CURRENT STOCK</p>
+            <h1 class="egg-count" id="egg-total">0</h1>
+            <p class="stat-sub" id="eps-val">Producing 0 / sec</p>
+            <p class="stat-sub" id="epc-val">Click Power: 1</p>
+        </div>
+        <div id="chicken-container">
+            <span id="chicken">🐔</span>
+        </div>
+    </div>
+
+    <div id="market">
+        <h2 class="market-header">Farm Ledger</h2>
+        
+        <div class="save-controls">
+            <button class="btn" onclick="saveGame()">💾 Save</button>
+            <button class="btn btn-danger" onclick="resetGame()">🧹 Reset</button>
+        </div>
+
+        <div class="section-label">Manual Upgrades (Click Power)</div>
+        <div id="click-upgrades"></div>
+
+        <div class="section-label">Passive Assets (Auto-Eggs)</div>
+        <div id="auto-upgrades"></div>
+    </div>
+
+    <script>
+        // --- Initial Config (Base Stats) ---
+        const DEFAULT_CLICK_UPGRADES = [
+            { name: "Stronger Grain", cost: 10, power: 1, desc: "A little extra protein.", owned: 0 },
+            { name: "Sharper Beak", cost: 100, power: 5, desc: "Cuts through shells fast.", owned: 0 },
+            { name: "Farmer's Gloves", cost: 500, power: 20, desc: "Better grip, more eggs.", owned: 0 },
+            { name: "Golden Spoon", cost: 2500, power: 100, desc: "Scoop them by the dozen.", owned: 0 }
+        ];
+
+        const DEFAULT_AUTO_UPGRADES = [
+            { name: "Straw Nest", cost: 50, power: 1, desc: "Laying while you rest.", owned: 0 },
+            { name: "Hen House", cost: 300, power: 10, desc: "A cozy place for birds.", owned: 0 },
+            { name: "Egg Silo", cost: 1500, power: 50, desc: "Mass storage capacity.", owned: 0 },
+            { name: "The Egg-Stractor", cost: 8000, power: 250, desc: "Industrial extraction.", owned: 0 }
+        ];
+
+        // --- Game State ---
+        let eggs = 0;
+        let epc = 1;
+        let eps = 0;
+        let clickUpgrades = JSON.parse(JSON.stringify(DEFAULT_CLICK_UPGRADES));
+        let autoUpgrades = JSON.parse(JSON.stringify(DEFAULT_AUTO_UPGRADES));
+
+        // --- UI Elements ---
+        const eggDisplay = document.getElementById('egg-total');
+        const epsDisplay = document.getElementById('eps-val');
+        const epcDisplay = document.getElementById('epc-val');
+        const chicken = document.getElementById('chicken-container');
+
+        // --- Core Logic ---
+        function updateUI() {
+            eggDisplay.innerText = Math.floor(eggs).toLocaleString();
+            epsDisplay.innerText = `Producing ${eps.toLocaleString()} / sec`;
+            epcDisplay.innerText = `Click Power: ${epc.toLocaleString()}`;
+            renderUpgrades();
+        }
+
+        function renderUpgrades() {
+            const cContainer = document.getElementById('click-upgrades');
+            const aContainer = document.getElementById('auto-upgrades');
+            cContainer.innerHTML = '';
+            aContainer.innerHTML = '';
+
+            clickUpgrades.forEach((up, i) => createUpCard(up, i, cContainer, 'click'));
+            autoUpgrades.forEach((up, i) => createUpCard(up, i, aContainer, 'auto'));
+        }
+
+        function createUpCard(up, index, container, type) {
+            const div = document.createElement('div');
+            div.className = `upgrade ${eggs < up.cost ? 'locked' : ''}`;
+            div.innerHTML = `
+                <div class="up-info">
+                    <h4>${up.name} [${up.owned}]</h4>
+                    <p>${up.desc}</p>
+                    <span class="up-cost">Cost: ${Math.floor(up.cost).toLocaleString()}</span>
+                </div>
+                <div style="font-size: 1.5rem">+${up.power}</div>
+            `;
+            div.onclick = () => buyUpgrade(type, index);
+            container.appendChild(div);
+        }
+
+        function buyUpgrade(type, index) {
+            const up = (type === 'click') ? clickUpgrades[index] : autoUpgrades[index];
+            if (eggs >= up.cost) {
+                eggs -= up.cost;
+                up.owned++;
+                if (type === 'click') epc += up.power;
+                else eps += up.power;
+                up.cost *= 1.35; 
+                updateUI();
+                saveGame(); // Save on purchase
+            }
+        }
+
+        function handleChickenClick(e) {
+            eggs += epc;
+            spawnPop(e.clientX, e.clientY);
+            updateUI();
+        }
+
+        function spawnPop(x, y) {
+            const p = document.createElement('div');
+            p.className = 'pop';
+            p.innerText = `+${epc}`;
+            p.style.left = `${x}px`;
+            p.style.top = `${y}px`;
+            document.body.appendChild(p);
+            setTimeout(() => p.remove(), 800);
+        }
+
+        // --- Storage Logic ---
+        function saveGame() {
+            const gameData = {
+                eggs, epc, eps, clickUpgrades, autoUpgrades
+            };
+            localStorage.setItem('eggEmpireSave', JSON.stringify(gameData));
+            console.log("Game Saved");
+        }
+
+        function loadGame() {
+            const savedData = localStorage.getItem('eggEmpireSave');
+            if (savedData) {
+                const data = JSON.parse(savedData);
+                eggs = data.eggs;
+                epc = data.epc;
+                eps = data.eps;
+                clickUpgrades = data.clickUpgrades;
+                autoUpgrades = data.autoUpgrades;
+                updateUI();
+            }
+        }
+
+        function resetGame() {
+            if (confirm("Are you sure you want to clear your farm? All eggs will be lost!")) {
+                localStorage.removeItem('eggEmpireSave');
+                location.reload(); // Hard reset
+            }
+        }
+
+        // --- Game Loop ---
+        setInterval(() => {
+            if (eps > 0) {
+                eggs += (eps / 10);
+                updateUI();
+            }
+        }, 100);
+
+        // Auto-save every 30 seconds
+        setInterval(saveGame, 30000);
+
+        // Initialization
+        chicken.addEventListener('click', handleChickenClick);
+        loadGame();
+        updateUI();
+    </script>
+</body>
+</html>
